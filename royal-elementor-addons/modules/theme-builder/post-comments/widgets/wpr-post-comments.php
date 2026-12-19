@@ -2307,6 +2307,9 @@ class Wpr_Post_Comments extends Widget_Base {
 		$GLOBALS['wpr_post_comments_widget'] = $this;
 
 		if ( ! comments_open( get_the_ID() ) ) {
+			if ( $is_editor ) {
+				wp_set_current_user( $store_current_user );
+			}
 			return;
 		}
 
@@ -2330,8 +2333,24 @@ class Wpr_Post_Comments extends Widget_Base {
 					echo '<h3> '. esc_html($text) .'</h3>';
 				}
 
-				// Get Post Comments
-				$get_comments = get_comments( [ 'post_id' => get_the_ID() ] );
+				// Approved comments only. Held comments stay visible to their author,
+				// matching comments_template(). Default status "all" includes moderation holds.
+				$comment_args = [
+					'post_id' => get_the_ID(),
+					'status'  => 'approve',
+				];
+
+				if ( is_user_logged_in() ) {
+					$comment_args['include_unapproved'] = [ get_current_user_id() ];
+				} else {
+					$unapproved_email = wp_get_unapproved_comment_author_email();
+
+					if ( $unapproved_email ) {
+						$comment_args['include_unapproved'] = [ $unapproved_email ];
+					}
+				}
+
+				$get_comments = get_comments( $comment_args );
 
 				// Comments List HTML
 				echo '<ul class="wpr-comments-list">';

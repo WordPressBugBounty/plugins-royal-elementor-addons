@@ -649,9 +649,13 @@
   width: 32%;
 }
 
-.wpr-elements-extensions .wpr-element-info h3,
-.wpr-elements-extensions .wpr-element-info span {
+.wpr-elements-extensions .wpr-element-info h3 {
   max-width: 80%;
+}
+
+.wpr-element-info > span {
+  clear: both;
+  max-width: none;
 }
 
 .wpr-sticky-video-tutorial,

@@ -132,6 +132,7 @@ class WPR_DC_Conditions_Manager {
 
 		// Excerpts (REST excerpt, RSS, embeds) read Elementor's plain-text post_content
 		// and never hit before_render/after_render. Rebuild those from elements this visitor may see.
+		// Stored post_content itself is rewritten by WPR_Restricted_Plain_Text so search cannot read it.
 		add_filter( 'get_the_excerpt', [ $this, 'filter_restricted_excerpt' ], 99, 2 );
 	}
 
@@ -218,6 +219,10 @@ class WPR_DC_Conditions_Manager {
 			return '';
 		}
 
+		if ( $post instanceof \WP_Post && class_exists( 'WPR_Restricted_Plain_Text' ) && WPR_Restricted_Plain_Text::is_building_post( $post->ID ) ) {
+			return '';
+		}
+
 		if ( ! $post instanceof \WP_Post ) {
 			return $excerpt;
 		}
@@ -228,7 +233,13 @@ class WPR_DC_Conditions_Manager {
 		}
 
 		$raw = get_post_meta( $post->ID, '_elementor_data', true );
-		if ( ! is_string( $raw ) || false === strpos( $raw, 'wpr_dc_enabled' ) ) {
+		if ( ! is_string( $raw ) ) {
+			return $excerpt;
+		}
+
+		$mentions_conditions = false !== strpos( $raw, 'wpr_dc_enabled' );
+		$mentions_password   = false !== strpos( $raw, 'wpr-password-protected-content' );
+		if ( ! $mentions_conditions && ! $mentions_password ) {
 			return $excerpt;
 		}
 
@@ -257,7 +268,7 @@ class WPR_DC_Conditions_Manager {
 			return '';
 		}
 
-		if ( ! $this->data_has_enabled_conditions( $data ) ) {
+		if ( ! $this->data_has_enabled_conditions( $data ) && ! $this->data_has_password_gate( $data ) ) {
 			return $excerpt;
 		}
 
@@ -320,6 +331,29 @@ class WPR_DC_Conditions_Manager {
 		}
 
 		return ( 'show' === $mode ) ? $conditions_met : ! $conditions_met;
+	}
+
+	/**
+	 * @param array $elements Elementor elements.
+	 * @return bool
+	 */
+	private function data_has_password_gate( $elements ) {
+		foreach ( $elements as $element ) {
+			if ( ! is_array( $element ) ) {
+				continue;
+			}
+
+			$type = isset( $element['widgetType'] ) ? $element['widgetType'] : '';
+			if ( is_string( $type ) && false !== strpos( $type, 'wpr-password-protected-content' ) ) {
+				return true;
+			}
+
+			if ( ! empty( $element['elements'] ) && is_array( $element['elements'] ) && $this->data_has_password_gate( $element['elements'] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

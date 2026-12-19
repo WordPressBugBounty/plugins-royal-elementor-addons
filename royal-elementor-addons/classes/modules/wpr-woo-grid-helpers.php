@@ -2176,7 +2176,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 	// Render Custom Fields/Attributes
 	public static function render_product_custom_fields( $settings, $class, $post_id ) {
-		$custom_field_value = get_post_meta( $post_id, $settings['element_custom_field'], true );
+		$custom_field_key = isset( $settings['element_custom_field'] ) ? Utilities::wpr_sanitize_meta_key_setting( $settings['element_custom_field'] ) : '';
+
+		// An empty key makes get_post_meta() return every value for the post.
+		if ( '' === $custom_field_key ) {
+			return;
+		}
+
+		$custom_field_value = get_post_meta( $post_id, $custom_field_key, true );
 		$custom_field_html = '';
 		// $custom_field_html = $settings['element_custom_field_wrapper_html'];
 		
@@ -2186,7 +2193,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 			$product = wc_get_product( $post_id );
 
 			// Replace 'attribute_name' with the actual attribute name you want to retrieve
-			$attribute_name = $settings['element_custom_field'];
+			$attribute_name = $custom_field_key;
 
 			// Check if the product has the specified attribute
 			if ( $product && $product->get_attribute( $attribute_name ) ) {
@@ -2197,7 +2204,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 		if ( has_filter('wpr_update_custom_field_value') ) {
 			ob_start();
-			apply_filters('wpr_update_custom_field_value', $custom_field_value, $post_id, $settings['element_custom_field']);
+			apply_filters('wpr_update_custom_field_value', $custom_field_value, $post_id, $custom_field_key);
 			$custom_field_value = ob_get_clean();
 		}
 
@@ -2255,9 +2262,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 						echo '<span>';
 							// if ( 'yes' === $settings['element_custom_field_wrapper'] ) {
 							if ( false ) {
-								echo str_replace( '*cf_value*', $custom_field_value, $custom_field_html );
+								echo wp_kses_post( str_replace( '*cf_value*', $custom_field_value, $custom_field_html ) );
 							} else {
-								echo $custom_field_value;
+								echo wp_kses_post( $custom_field_value );
 							}
 						echo '</span>';
 					}
@@ -2726,6 +2733,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 		$start = microtime(true);
 		// Get Settings
 		$settings = wp_unslash( $_POST['grid_settings'] );
+		// Meta keys come from the saved widget. The public nonce does not authorize reading arbitrary product meta.
+		$settings = Utilities::wpr_bind_grid_meta_from_widget( $settings, [ 'wpr-woo-grid' ] );
 
 		ob_start();
 

@@ -21,7 +21,8 @@ if ( ! defined( 'ABSPATH' ) ) {
     public function __construct() {
         add_action('wp_ajax_wpr_form_builder_submissions' , [$this, 'add_to_submissions']);
         add_action('wp_ajax_nopriv_wpr_form_builder_submissions',[$this, 'add_to_submissions']);
-        add_action('save_post', [$this, 'update_submissions_post_meta']);
+        add_action('save_post_wpr_submissions', [$this, 'update_submissions_post_meta']);
+        add_action('edit_form_top', [$this, 'render_submission_changes_nonce']);
     }
 
     public function add_to_submissions() {
@@ -42,13 +43,22 @@ if ( ! defined( 'ABSPATH' ) ) {
         foreach ($_POST['form_content'] as $key => $value ) {
             // update_post_meta($post_id, $key, [$value[0], $value[1], $value[2]]);
 
+            if ( ! is_array( $value ) || ! isset( $value[0], $value[1], $value[2] ) ) {
+                continue;
+            }
+
+            $safe_key = sanitize_key( $key );
+            if ( ! $this->is_allowed_submission_field_key( $safe_key ) ) {
+                continue;
+            }
+
             $type  = sanitize_key( $value[0] );
             $label = $this->wpr_sanitize_form_field( $type, $value[1] );
             $input = sanitize_text_field( $value[2] );
 
             update_post_meta(
                 $post_id,
-                sanitize_key( $key ),
+                $safe_key,
                 [ $type, $label, $input ]
             );
         }
@@ -91,48 +101,115 @@ if ( ! defined( 'ABSPATH' ) ) {
         }
     }
     
-    public function update_submissions_post_meta($post_id) {
-        // Only allow users with edit permissions
-        if ( ! current_user_can('edit_post', $post_id) ) {
+    /**
+     * Nonce for the submissions editor. Printed only for administrators, and only on this post type.
+     *
+     * @param \WP_Post $post Post being edited.
+     */
+    public function render_submission_changes_nonce( $post ) {
+        if ( ! $post instanceof \WP_Post || 'wpr_submissions' !== $post->post_type ) {
             return;
         }
-    
-        if ( isset($_POST['wpr_submission_changes']) && ! empty($_POST['wpr_submission_changes']) ) {
-            $changes = json_decode(stripslashes($_POST['wpr_submission_changes']), true);
-    
-            if ( ! is_array($changes) ) {
-                return;
-            }
-    
-            // List of disallowed meta keys
-            $disallowed_keys = [
-                '_elementor_data',
-                '_elementor_controls_usage',
-                '_wp_attached_file',
-                '_wpr_submission_action_secret',
-                // Add more if needed
-            ];
-    
-            foreach ( $changes as $key => $value ) {
-                // Skip blacklisted keys
-                if ( in_array($key, $disallowed_keys, true) ) {
-                    continue;
-                }
-    
-                // Sanitize key and value
-                $safe_key = sanitize_key($key);
-    
-                if ( is_string($value) ) {
-                    $safe_value = sanitize_text_field($value);
-                } elseif ( is_array($value) ) {
-                    $safe_value = array_map('sanitize_text_field', $value);
-                } else {
-                    $safe_value = sanitize_text_field((string) $value);
-                }
-    
-                update_post_meta($post_id, $safe_key, $safe_value);
-            }
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            return;
         }
+
+        wp_nonce_field( 'wpr_submission_changes_' . $post->ID, 'wpr_submission_changes_nonce' );
+    }
+
+    public function update_submissions_post_meta( $post_id ) {
+        $post_id = (int) $post_id;
+
+        if ( $post_id <= 0 || ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) ) {
+            return;
+        }
+
+        if ( 'wpr_submissions' !== get_post_type( $post_id ) ) {
+            return;
+        }
+
+        if ( ! isset( $_POST['wpr_submission_changes'] ) || '' === $_POST['wpr_submission_changes'] ) {
+            return;
+        }
+
+        $nonce = isset( $_POST['wpr_submission_changes_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['wpr_submission_changes_nonce'] ) ) : '';
+        if ( ! wp_verify_nonce( $nonce, 'wpr_submission_changes_' . $post_id ) ) {
+            return;
+        }
+
+        if ( ! current_user_can( 'manage_options' ) || ! current_user_can( 'edit_post', $post_id ) ) {
+            return;
+        }
+
+        $raw_changes = wp_unslash( $_POST['wpr_submission_changes'] );
+        if ( ! is_string( $raw_changes ) || '' === $raw_changes ) {
+            return;
+        }
+
+        $changes = json_decode( $raw_changes, true );
+        if ( ! is_array( $changes ) ) {
+            return;
+        }
+
+        foreach ( $changes as $key => $value ) {
+            $safe_key = sanitize_key( $key );
+
+            if ( ! $this->is_allowed_submission_field_key( $safe_key ) ) {
+                continue;
+            }
+
+            if ( ! metadata_exists( 'post', $post_id, $safe_key ) ) {
+                continue;
+            }
+
+            if ( ! current_user_can( 'edit_post_meta', $post_id, $safe_key ) ) {
+                continue;
+            }
+
+            update_post_meta( $post_id, $safe_key, $this->sanitize_submission_change_value( $value ) );
+        }
+    }
+
+    /**
+     * Submission field keys created by the form builder (form-field-* ids, stored after sanitize_key).
+     *
+     * @param string $key Sanitized meta key.
+     */
+    private function is_allowed_submission_field_key( $key ) {
+        if ( ! is_string( $key ) || '' === $key || '_' === $key[0] ) {
+            return false;
+        }
+
+        if ( is_protected_meta( $key, 'post' ) ) {
+            return false;
+        }
+
+        return 1 === preg_match( '/^form_field-[a-z0-9_\-]+$/', $key );
+    }
+
+    /**
+     * @param mixed $value Request value for one submission field.
+     * @return mixed
+     */
+    private function sanitize_submission_change_value( $value ) {
+        if ( is_array( $value ) ) {
+            $sanitized = [];
+            foreach ( $value as $item_key => $item ) {
+                $sanitized[ $item_key ] = $this->sanitize_submission_change_value( $item );
+            }
+            return $sanitized;
+        }
+
+        if ( is_bool( $value ) || is_int( $value ) || is_float( $value ) ) {
+            return $value;
+        }
+
+        if ( is_string( $value ) ) {
+            return sanitize_text_field( $value );
+        }
+
+        return '';
     }
     
     public function wpr_sanitize_form_field( $type, $value ) {

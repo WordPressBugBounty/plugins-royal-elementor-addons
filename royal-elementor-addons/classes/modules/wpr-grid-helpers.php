@@ -1495,13 +1495,20 @@ if ( ! defined( 'ABSPATH' ) ) {
 			return;
 		}
 
-		$custom_field_value = get_post_meta( $post_id, $settings['element_custom_field'], true );
+		$custom_field_key = isset( $settings['element_custom_field'] ) ? Utilities::wpr_sanitize_meta_key_setting( $settings['element_custom_field'] ) : '';
+
+		// An empty key makes get_post_meta() return every value for the post.
+		if ( '' === $custom_field_key ) {
+			return;
+		}
+
+		$custom_field_value = get_post_meta( $post_id, $custom_field_key, true );
 		$custom_field_html = $settings['element_custom_field_wrapper_html'];
 
 		// Check if the custom field is a date and format it
 		if ( !is_array($custom_field_value) && strtotime( $custom_field_value ) !== false ) {
-			if ( function_exists('get_field_object') && get_field_object($settings['element_custom_field'], $post_id) && isset(get_field_object($settings['element_custom_field'], $post_id)['display_format']) ) {
-				$date_format = get_field_object($settings['element_custom_field'], $post_id)['display_format'];
+			if ( function_exists('get_field_object') && get_field_object($custom_field_key, $post_id) && isset(get_field_object($custom_field_key, $post_id)['display_format']) ) {
+				$date_format = get_field_object($custom_field_key, $post_id)['display_format'];
 			} else {
 				$date_format = get_option('date_format');
 			}
@@ -1513,7 +1520,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 		if ( has_filter('wpr_update_custom_field_value') ) {
 			ob_start();
-			apply_filters('wpr_update_custom_field_value', $custom_field_value, $post_id, $settings['element_custom_field']);
+			apply_filters('wpr_update_custom_field_value', $custom_field_value, $post_id, $custom_field_key);
 			$custom_field_value = ob_get_clean();
 		}
 
@@ -2120,6 +2127,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 		}
 
 		$settings = isset( $_POST['grid_settings'] ) && is_array( $_POST['grid_settings'] ) ? $_POST['grid_settings'] : array();
+		// Meta keys come from the saved widget. The public nonce does not authorize reading arbitrary post meta.
+		$settings = Utilities::wpr_bind_grid_meta_from_widget( $settings, [ 'wpr-grid' ] );
 		if ( ! WPR_Grid_Helpers::is_allowed_grid_query_post_type( $settings ) ) {
 			wp_send_json_error(array(
 				'message' => esc_html__('Security check failed.', 'wpr-addons'),

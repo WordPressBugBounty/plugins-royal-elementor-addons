@@ -2197,6 +2197,143 @@ class Utilities {
 	}
 
 	/**
+	 * Scalar meta key from widget settings.
+	 *
+	 * @param mixed $key Raw key.
+	 * @return string
+	 */
+	public static function wpr_sanitize_meta_key_setting( $key ) {
+		if ( ! is_scalar( $key ) ) {
+			return '';
+		}
+
+		return sanitize_text_field( trim( (string) $key ) );
+	}
+
+	/**
+	 * Grid filter AJAX is available to logged-out visitors and only checks the public
+	 * front-end nonce, so meta keys in the request cannot be trusted.
+	 *
+	 * Copy link and custom-field keys from the saved Elementor widget. When the
+	 * widget cannot be loaded, those keys are cleared and the request value is not used.
+	 *
+	 * @param array    $request_settings Settings posted to the filter handler.
+	 * @param string[] $widget_types     Widget slugs that may own this request.
+	 * @return array
+	 */
+	public static function wpr_bind_grid_meta_from_widget( $request_settings, array $widget_types ) {
+		if ( ! is_array( $request_settings ) ) {
+			$request_settings = [];
+		}
+
+		$widget_id   = isset( $_POST['wpr_widget_id'] ) ? sanitize_text_field( wp_unslash( $_POST['wpr_widget_id'] ) ) : '';
+		$document_id = isset( $_POST['wpr_document_id'] ) ? absint( wp_unslash( $_POST['wpr_document_id'] ) ) : 0;
+
+		if ( '' === $widget_id || ! preg_match( '/^[A-Za-z0-9]+$/', $widget_id ) ) {
+			return self::wpr_overlay_saved_grid_meta( $request_settings, null );
+		}
+
+		$saved = null;
+
+		foreach ( $widget_types as $widget_type ) {
+			$widget_type     = sanitize_key( $widget_type );
+			$lookup_document = $document_id;
+
+			if ( $lookup_document < 1 ) {
+				$lookup_document = self::wpr_find_widget_document( $widget_id, $widget_type );
+			}
+
+			if ( $lookup_document < 1 ) {
+				continue;
+			}
+
+			$widget = self::wpr_get_authorized_widget( $lookup_document, $widget_id, $widget_type );
+
+			// Drafts and private documents: the shared helper only allows users who can
+			// publish. Anyone who can read the document can already see its grid output.
+			if ( ! $widget && 'publish' !== get_post_status( $lookup_document ) && current_user_can( 'read_post', $lookup_document ) ) {
+				$candidate = self::find_widget_in_elements( self::wpr_get_elementor_elements( $lookup_document ), $widget_id );
+				if ( is_array( $candidate ) && $widget_type === ( $candidate['widgetType'] ?? '' ) ) {
+					$widget = $candidate;
+				}
+			}
+
+			if ( ! $widget ) {
+				continue;
+			}
+
+			$saved = self::wpr_resolve_widget_display_settings( $lookup_document, $widget );
+			break;
+		}
+
+		return self::wpr_overlay_saved_grid_meta( $request_settings, $saved );
+	}
+
+	/**
+	 * Overlay saved meta keys onto request grid settings.
+	 *
+	 * @param array      $request_settings Request settings.
+	 * @param array|null $saved_settings   Saved widget settings, or null when unknown.
+	 * @return array
+	 */
+	public static function wpr_overlay_saved_grid_meta( $request_settings, $saved_settings ) {
+		$has_saved = is_array( $saved_settings );
+
+		$request_settings['post_link_source'] = ( $has_saved && isset( $saved_settings['post_link_source'] ) && is_scalar( $saved_settings['post_link_source'] ) )
+			? sanitize_key( (string) $saved_settings['post_link_source'] )
+			: 'post';
+
+		$request_settings['post_link_custom_field_key'] = ( $has_saved && isset( $saved_settings['post_link_custom_field_key'] ) )
+			? self::wpr_sanitize_meta_key_setting( $saved_settings['post_link_custom_field_key'] )
+			: '';
+
+		$request_settings['order_posts_by_acf'] = ( $has_saved && isset( $saved_settings['order_posts_by_acf'] ) )
+			? self::wpr_sanitize_meta_key_setting( $saved_settings['order_posts_by_acf'] )
+			: '';
+
+		$saved_by_id = [];
+
+		if ( $has_saved && isset( $saved_settings['grid_elements'] ) && is_array( $saved_settings['grid_elements'] ) ) {
+			foreach ( $saved_settings['grid_elements'] as $element ) {
+				if ( ! is_array( $element ) ) {
+					continue;
+				}
+
+				$id = isset( $element['_id'] ) ? sanitize_text_field( (string) $element['_id'] ) : '';
+				if ( '' !== $id ) {
+					$saved_by_id[ $id ] = $element;
+				}
+			}
+		}
+
+		if ( isset( $request_settings['grid_elements'] ) && is_array( $request_settings['grid_elements'] ) ) {
+			foreach ( $request_settings['grid_elements'] as $index => $element ) {
+				if ( ! is_array( $element ) ) {
+					continue;
+				}
+
+				$select = isset( $element['element_select'] ) ? sanitize_key( (string) $element['element_select'] ) : '';
+				if ( 'custom-field' !== $select ) {
+					$request_settings['grid_elements'][ $index ]['element_custom_field'] = '';
+					continue;
+				}
+
+				$id            = isset( $element['_id'] ) ? sanitize_text_field( (string) $element['_id'] ) : '';
+				$saved_element = ( '' !== $id && isset( $saved_by_id[ $id ] ) ) ? $saved_by_id[ $id ] : null;
+				$saved_select  = ( is_array( $saved_element ) && isset( $saved_element['element_select'] ) )
+					? sanitize_key( (string) $saved_element['element_select'] )
+					: '';
+
+				$request_settings['grid_elements'][ $index ]['element_custom_field'] = ( 'custom-field' === $saved_select )
+					? self::wpr_sanitize_meta_key_setting( $saved_element['element_custom_field'] ?? '' )
+					: '';
+			}
+		}
+
+		return $request_settings;
+	}
+
+	/**
 	 * Form mail settings for a widget that belongs to the given document.
 	 *
 	 * Prefers post meta written for that document. Falls back to the widget's

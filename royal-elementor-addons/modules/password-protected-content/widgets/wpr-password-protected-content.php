@@ -922,4 +922,25 @@ class Wpr_Password_Protected_Content extends Widget_Base {
 			echo '</div>';
 		}
 	}
+
+	/**
+	 * Plain text Elementor writes into post_content.
+	 *
+	 * render() may show the protected body in the editor for styling. This pass
+	 * must not: post_content is the source for excerpts, REST, and search.
+	 * Preview switches are ignored. At most the public message is stored.
+	 */
+	public function render_plain_content() {
+		$settings = $this->get_settings_for_display();
+
+		if ( empty( $settings['show_error_message'] ) || 'yes' !== $settings['show_error_message'] ) {
+			return;
+		}
+
+		if ( ! isset( $settings['public_text'] ) || '' === $settings['public_text'] ) {
+			return;
+		}
+
+		echo wp_kses_post( $settings['public_text'] );
+	}
 }

@@ -77,6 +77,10 @@ class WPR_Render_Templates {
 		// Scripts and Styles
 		add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_scripts' ] );
 
+		// Elementor 4 atomic CSS is flushed on elementor/frontend/after_enqueue_post_styles,
+		// which only sees posts flagged before that. This hook runs just before the flush.
+		add_action( 'elementor/frontend/after_enqueue_styles', [ $this, 'register_atomic_theme_builder_styles' ] );
+
 		// Theme Builder
 		if ( !$only_hf ) { // Prevent Loading in Header or Footer Templates
 			add_filter( 'template_include', [ $this, 'convert_to_canvas' ], 12 ); // 12 after WP Pages and WooCommerce.
@@ -241,6 +245,58 @@ class WPR_Render_Templates {
 
 		// Display Template
 		Utilities::render_elementor_template( $template );
+	}
+
+	/**
+	 * Flag Theme Builder documents so Elementor 4 enqueues their atomic CSS.
+	 *
+	 * Elementor only flags the main page on elementor/post/render before it
+	 * prints atomic styles. Header, footer, and canvas templates are rendered
+	 * later, so classes such as e-flexbox keep their base styles but lose the
+	 * local layout CSS saved in the editor.
+	 */
+	public function register_atomic_theme_builder_styles() {
+		if ( did_action( 'elementor/frontend/after_enqueue_post_styles' ) ) {
+			return;
+		}
+
+		foreach ( $this->get_theme_builder_template_ids() as $template_id ) {
+			do_action( 'elementor/post/render', $template_id );
+		}
+	}
+
+	/**
+	 * Post IDs for the header, footer, and content templates used on this request.
+	 *
+	 * @return int[]
+	 */
+	private function get_theme_builder_template_ids() {
+		$ids = [];
+
+		$header_conditions = json_decode( get_option( 'wpr_header_conditions', '[]' ), true );
+		$header_template   = WPR_Conditions_Manager::header_footer_display_conditions( $header_conditions );
+		$header_id         = ! is_null( $header_template ) ? Utilities::get_template_id( $header_template ) : false;
+
+		if ( $header_id ) {
+			$ids[] = (int) $header_id;
+		}
+
+		$footer_conditions = json_decode( get_option( 'wpr_footer_conditions', '[]' ), true );
+		$footer_template   = WPR_Conditions_Manager::header_footer_display_conditions( $footer_conditions );
+		$footer_id         = ! is_null( $footer_template ) ? Utilities::get_template_id( $footer_template ) : false;
+
+		if ( $footer_id ) {
+			$ids[] = (int) $footer_id;
+		}
+
+		$canvas_template = WPR_Conditions_Manager::canvas_page_content_display_conditions();
+		$canvas_id       = ! empty( $canvas_template ) ? Utilities::get_template_id( $canvas_template ) : false;
+
+		if ( $canvas_id ) {
+			$ids[] = (int) $canvas_id;
+		}
+
+		return array_values( array_unique( $ids ) );
 	}
 
 	/**

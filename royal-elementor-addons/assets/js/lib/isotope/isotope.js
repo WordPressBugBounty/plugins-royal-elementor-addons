@@ -728,46 +728,9 @@ utils.toDashed = function( str ) {
 };
 
 var console = window.console;
-/**
- * allow user to initialize classes via [data-namespace] or .js-namespace class
- * htmlInit( Widget, 'widgetName' )
- * options are parsed from data-namespace-options
- */
-utils.htmlInit = function( WidgetClass, namespace ) {
-  utils.docReady( function() {
-    var dashedNamespace = utils.toDashed( namespace );
-    var dataAttr = 'data-' + dashedNamespace;
-    var dataAttrElems = document.querySelectorAll( '[' + dataAttr + ']' );
-    var jsDashElems = document.querySelectorAll( '.js-' + dashedNamespace );
-    var elems = utils.makeArray( dataAttrElems )
-      .concat( utils.makeArray( jsDashElems ) );
-    var dataOptionsAttr = dataAttr + '-options';
-    var jQuery = window.jQuery;
-
-    elems.forEach( function( elem ) {
-      var attr = elem.getAttribute( dataAttr ) ||
-        elem.getAttribute( dataOptionsAttr );
-      var options;
-      try {
-        options = attr && JSON.parse( attr );
-      } catch ( error ) {
-        // log error, do not initialize
-        if ( console ) {
-          console.error( 'Error parsing ' + dataAttr + ' on ' + elem.className +
-          ': ' + error );
-        }
-        return;
-      }
-      // initialize
-      var instance = new WidgetClass( elem, options );
-      // make available via $().data('namespace')
-      if ( jQuery ) {
-        jQuery.data( elem, namespace, instance );
-      }
-    });
-
-  });
-};
+// Declarative init from [data-isotopewpr] / .js-isotopewpr is disabled.
+// Widgets construct Isotope in JavaScript. Markup must not be able to start it.
+utils.htmlInit = function() {};
 
 // -----  ----- //
 
@@ -2211,10 +2174,6 @@ Outlayer.create = function( namespace, options ) {
   // sub-class Item
   Layout.Item = subclass( Item );
 
-  // -------------------------- declarative -------------------------- //
-
-  utils.htmlInit( Layout, namespace );
-
   // -------------------------- jQuery bridge -------------------------- //
 
   // make into jQuery plugin
@@ -3027,7 +2986,7 @@ var trim = String.prototype.trim ?
   // create an Outlayer layout class
   var IsotopeWpr = Outlayer.create( 'isotopewpr', {
     layoutMode: 'masonry',
-    isJQueryFiltering: true,
+    isJQueryFiltering: false,
     sortAscending: true
   });
 
@@ -3217,24 +3176,35 @@ var trim = String.prototype.trim ?
     };
   };
 
-  // get a jQuery, function, or a matchesSelector test given the filter
+  // Functions, or a selector string checked with matchesSelector. Never jQuery.
   proto._getFilterTest = function( filter ) {
-    if ( jQuery && this.options.isJQueryFiltering ) {
-      // use jQuery
-      return function( item ) {
-        return jQuery( item.element ).is( filter );
-      };
-    }
     if ( typeof filter == 'function' ) {
-      // use filter as function
       return function( item ) {
         return filter( item.element );
       };
     }
-    // default, use filter as selector string
-    return function( item ) {
-      return matchesSelector( item.element, filter );
+    if ( this._isSafeFilterSelector( filter ) ) {
+      return function( item ) {
+        try {
+          return matchesSelector( item.element, filter );
+        } catch ( error ) {
+          return false;
+        }
+      };
+    }
+    return function() {
+      return false;
     };
+  };
+
+  proto._isSafeFilterSelector = function( filter ) {
+    if ( typeof filter != 'string' || !filter || filter.length > 500 ) {
+      return false;
+    }
+    if ( filter.indexOf( '<' ) !== -1 || filter.indexOf( '>' ) !== -1 ) {
+      return false;
+    }
+    return true;
   };
 
   // -------------------------- sorting -------------------------- //
