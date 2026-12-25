@@ -5186,6 +5186,13 @@ class Wpr_Posts_Timeline extends Widget_Base {
 		$settings = $this->get_settings();
 		$author = ! empty( $settings[ 'query_author' ] ) ? implode( ',', $settings[ 'query_author' ] ) : '';
 
+		// timeline_post_types is the saved source for both the dynamic and manual queries.
+		$source_settings = $settings;
+		$source_settings['query_source'] = isset( $settings['timeline_post_types'] ) ? $settings['timeline_post_types'] : '';
+		if ( class_exists( 'WprAddons\\Classes\\Modules\\WPR_Grid_Helpers' ) && ! \WprAddons\Classes\Modules\WPR_Grid_Helpers::is_allowed_grid_query_post_type( $source_settings ) ) {
+			$settings['timeline_post_types'] = 'post';
+		}
+
 		// Get Paged
 		if ( get_query_var( 'paged' ) ) {
 			$paged = get_query_var( 'paged' );

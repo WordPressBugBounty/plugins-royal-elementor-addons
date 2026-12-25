@@ -301,6 +301,9 @@ class Wpr_Theme_Builder extends Elementor\Core\Base\Document {
 				// Custom Post Type Archives
 				if ( strpos( $source, 'archive/' ) !== false ) {
 					$post_type = str_replace( 'archive/', '', $source );
+					if ( class_exists( 'WprAddons\\Classes\\Modules\\WPR_Grid_Helpers' ) && ! \WprAddons\Classes\Modules\WPR_Grid_Helpers::is_allowed_query_post_type( $post_type ) ) {
+						$post_type = 'post';
+					}
 					$args = [ 'post_type' => $post_type ];
 				}
 				

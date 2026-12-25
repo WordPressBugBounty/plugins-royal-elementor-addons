@@ -79,6 +79,82 @@ if ( ! defined( 'ABSPATH' ) ) {
 	}
 
     // Main Query Args
+	/**
+	 * Catalog orderby from the request, checked against the known WooCommerce sort keys.
+	 * The orderby query var is attacker-controlled and ends up in data-settings markup.
+	 *
+	 * @param mixed $orderby Raw orderby value.
+	 * @return string
+	 */
+	public static function sanitize_catalog_orderby( $orderby ) {
+		// Catalog keys, plus the values WooCommerce writes back onto the main query
+		// (for example "date ID"). Anything else, including brackets, uses the default.
+		$allowed = [
+			'menu_order title',
+			'menu_order',
+			'popularity',
+			'rating',
+			'date',
+			'date ID',
+			'modified',
+			'modified ID',
+			'price',
+			'price-desc',
+			'title',
+			'title-desc',
+			'relevance',
+			'rand',
+			'random',
+			'ID',
+			'id',
+		];
+
+		if ( ! is_string( $orderby ) ) {
+			return 'menu_order title';
+		}
+
+		$orderby = trim( $orderby );
+
+		foreach ( $allowed as $key ) {
+			if ( strtolower( $key ) === strtolower( $orderby ) ) {
+				return $key;
+			}
+		}
+
+		return 'menu_order title';
+	}
+
+	/**
+	 * JSON for the grid data-settings attribute.
+	 *
+	 * Square brackets inside string values are written as \u005B / \u005D, so the
+	 * attribute can never contain shortcode syntax when the_content runs do_shortcode().
+	 * JSON array brackets are left alone, so the decoded settings are unchanged.
+	 *
+	 * @param array $settings Grid settings.
+	 * @return string
+	 */
+	public static function encode_grid_settings( $settings ) {
+		// JSON_HEX_QUOT would escape the quotes that delimit JSON itself, and JSON.parse would fail.
+		// esc_attr() on the attribute already encodes quotes. Brackets inside string values are
+		// written as \u005B / \u005D so do_shortcode() cannot see them. Array brackets stay.
+		$json = wp_json_encode( $settings, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP );
+
+		if ( ! is_string( $json ) ) {
+			return '';
+		}
+
+		$encoded = preg_replace_callback(
+			'/"(?:[^"\\\\]|\\\\.)*"/',
+			function( $matches ) {
+				return str_replace( [ '[', ']' ], [ '\\u005B', '\\u005D' ], $matches[0] );
+			},
+			$json
+		);
+
+		return is_string( $encoded ) ? $encoded : '';
+	}
+
 	public static function get_main_query_args($settings, $params) {
 		$tax_query = [];
 
@@ -316,9 +392,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 			} else {
 				$orderby = '';
 				if ( ! wp_doing_ajax() && get_query_var('orderby') ) {
-					$orderby = get_query_var('orderby');
+					$orderby = self::sanitize_catalog_orderby( get_query_var('orderby') );
 				} elseif ( ! empty( $settings['current_query_orderby'] ) ) {
-					$orderby = $settings['current_query_orderby'];
+					$orderby = self::sanitize_catalog_orderby( $settings['current_query_orderby'] );
 				} else {
 					$orderby = 'menu_order title';
 				}

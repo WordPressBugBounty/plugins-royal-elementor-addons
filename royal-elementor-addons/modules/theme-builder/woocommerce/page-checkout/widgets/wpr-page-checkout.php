@@ -561,7 +561,7 @@ class Wpr_Page_Checkout extends Widget_Base {
 				'selectors' => [
 					'{{WRAPPER}} .input-text' => 'border-width: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
 					'{{WRAPPER}} .col2-set .select2-container' => 'border-width: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
-					'{{WRAPPER}} .col2-set select' => 'border-width: {{VALUE}};',
+					'{{WRAPPER}} .col2-set select' => 'border-width: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
 				],
 				'condition' => [
 					'form_fields_border_type!' => 'none',
@@ -1747,5 +1747,16 @@ class Wpr_Page_Checkout extends Widget_Base {
 			wp_set_current_user( $store_current_user );
 		}
     }
+
+	/**
+	 * Plain content Elementor stores in post_content on save.
+	 *
+	 * render() prints the live checkout, including the current cart, customer
+	 * fields, and nonce. Search, excerpts, and REST read post_content, so keep
+	 * the shortcode. WooCommerce still renders it if Elementor is inactive.
+	 */
+	public function render_plain_content() {
+		echo esc_html( '[woocommerce_checkout]' );
+	}
 }
 

@@ -478,10 +478,45 @@ class Wpr_Lottie_Animations extends Widget_Base {
 		return json_encode($attributes);
 	}
 
+	/**
+	 * Whether an external animation JSON URL may be loaded for this widget.
+	 *
+	 * Same-site files and the widget's default demo animation are always allowed.
+	 * Any other URL needs a document author with the unfiltered_html capability,
+	 * because lottie-web runs expressions found in the JSON.
+	 *
+	 * @param string $url Escaped JSON URL.
+	 * @return bool
+	 */
+	private function is_trusted_json_url( $url ) {
+		if ( 'https://assets3.lottiefiles.com/packages/lf20_ghs9bkkc.json' === $url ) {
+			return true;
+		}
+
+		$url_host  = wp_parse_url( $url, PHP_URL_HOST );
+		$site_host = wp_parse_url( home_url(), PHP_URL_HOST );
+
+		if ( $url_host && $site_host && strtolower( $url_host ) === strtolower( $site_host ) ) {
+			return true;
+		}
+
+		$document  = \Elementor\Plugin::$instance->documents->get_current();
+		$post_id   = $document ? $document->get_main_id() : get_the_ID();
+		$author_id = $post_id ? (int) get_post_field( 'post_author', $post_id ) : 0;
+
+		return $author_id > 0 && user_can( $author_id, 'unfiltered_html' );
+	}
+
 	protected function render() {
 		// Get Settings
 		$settings = $this->get_settings_for_display();
 		$lottie_json = 'url' === $settings['source'] ? esc_url($settings['json_url']) : $settings['json_file']['url'];
+
+		// The full lottie-web build evaluates expressions inside the animation JSON.
+		// External JSON is honoured only when the document author has unfiltered_html.
+		if ( 'url' === $settings['source'] && '' !== $lottie_json && ! $this->is_trusted_json_url( $lottie_json ) ) {
+			$lottie_json = '';
+		}
 		$lottie_link = 'url' === $settings['link_selection'] ? $settings['link']['url'] : get_permalink($settings['existing_link']);
 
 		if ( '' === $lottie_json ) {

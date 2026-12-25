@@ -2565,4 +2565,15 @@ class Wpr_Page_Cart extends Widget_Base {
 		}
 		// remove_filter( 'woocommerce_coupons_enabled', [ $this, 'hide_coupon_field_on_cart' ] );
     }
+
+	/**
+	 * Plain content Elementor stores in post_content on save.
+	 *
+	 * render() prints the live cart, including the current session's products
+	 * and totals. Search, excerpts, and REST read post_content, so keep the
+	 * shortcode. WooCommerce still renders it if Elementor is inactive.
+	 */
+	public function render_plain_content() {
+		echo esc_html( '[woocommerce_cart]' );
+	}
 }

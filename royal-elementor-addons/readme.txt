@@ -1,7 +1,7 @@
 === Royal Addons for Elementor – Addons and Templates Kit for Elementor ===
 Contributors: wproyal, rubeushagrid13, cyberpinky, elementoraddonswpr, ggedenidze1982, wprduke
 Tags: elementor, elementor templates, elementor addons, elementor widgets, header footer builder, elementor mega menu, elementor woocommerce builder, theme builder, header footer builder, elementor post grid, elementor product grid, addons for elementor
-Stable tag: 1.7.1074
+Stable tag: 1.7.1075
 Requires at least: 5.0
 Tested up to: 7.2
 Requires PHP: 5.6
@@ -503,6 +503,9 @@ You can report security bugs through the Patchstack Vulnerability Disclosure Pro
 15. Elementor Premade Blocks
 
 == Changelog ===
+= Royal Elementor Addons v1.7.1075 - 2026-12-25 =
+* FIXED: Minor Bugs
+
 = Royal Elementor Addons v1.7.1074 - 2026-12-19 =
 * FIXED: Minor Bugs
 

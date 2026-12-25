@@ -545,12 +545,27 @@ class Utilities {
 	** Published posts that are not password-protected are public. Draft, pending,
 	** private, future, and trash posts render only when read_post is granted.
 	** Password-protected posts stay hidden until unlocked, except for users who
-	** can already edit that post.
+	** can already edit that post. Revisions and other inherit-status rows are
+	** never rendered through read_post.
 	*/
 	public static function can_render_elementor_template( $post_id ) {
 		$post = get_post( absint( $post_id ) );
 
 		if ( ! ( $post instanceof \WP_Post ) ) {
+			return false;
+		}
+
+		// A revision has no password of its own, and read_post on it is granted to anyone
+		// who can read the parent — including a Subscriber — without the parent's password.
+		// Autosave content is also unpublished. Only an editor of the parent may render it.
+		$revision_parent = wp_is_post_revision( $post );
+		if ( 'revision' === $post->post_type || $revision_parent || wp_is_post_autosave( $post ) ) {
+			$parent_id = $revision_parent ? (int) $revision_parent : (int) wp_get_post_parent_id( $post );
+
+			return $parent_id > 0 && current_user_can( 'edit_post', $parent_id );
+		}
+
+		if ( 'inherit' === $post->post_status ) {
 			return false;
 		}
 
@@ -1595,6 +1610,28 @@ class Utilities {
 		}
 
 		return $class;
+	}
+
+	/**
+	 * Encode square brackets after the text has already been escaped.
+	 *
+	 * Elementor prints builder HTML through the_content, and do_shortcode()
+	 * runs on that HTML, including quoted attribute values. esc_attr() and
+	 * esc_html() leave [ and ] intact. The entities have to be applied after
+	 * escaping: a later esc_attr() turns them into &amp;#091;.
+	 *
+	 * Use &#091; / &#093;, not &#91; / &#93;. Elementor element cache renders the
+	 * widget from inside do_shortcode(), and unescape_invalid_shortcodes()
+	 * turns &#91; back into a raw bracket after the widget callback returns.
+	 * do_shortcodes_in_html_tags() itself rewrites &#91; to &#091; so it is not
+	 * parsed as a shortcode. The browser still shows [ ] and the input value
+	 * still submits the original query.
+	 *
+	 * @param string $escaped_text Result of esc_attr() or esc_html().
+	 * @return string
+	 */
+	public static function encode_shortcode_brackets( $escaped_text ) {
+		return str_replace( [ '[', ']' ], [ '&#091;', '&#093;' ], (string) $escaped_text );
 	}
 
 	/**

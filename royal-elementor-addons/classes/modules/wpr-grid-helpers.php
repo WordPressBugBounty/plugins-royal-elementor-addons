@@ -206,7 +206,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 	/**
 	 * Check if the current user is allowed to query the post type(s) in grid settings.
-	 * Prevents unauthenticated disclosure of non-public post types (e.g. flamingo_inbound, shop_coupon).
+	 * Prevents disclosure of non-public post types (e.g. flamingo_inbound, shop_coupon).
+	 *
+	 * A type is allowed when it is viewable on the front end (publicly_queryable, or a
+	 * builtin public type such as page) or the current user has its read_private_posts
+	 * capability. "related", "featured" and "sale" are query modes, not post types.
+	 * "current" without an explicit type is taken from the main query.
 	 *
 	 * @param array $settings Grid settings (e.g. $_POST['grid_settings']).
 	 * @return bool True if allowed, false otherwise.
@@ -218,52 +223,76 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 		$query_source = isset( $settings['query_source'] ) ? $settings['query_source'] : '';
 
-		// Resolve effective post type(s) to validate
-		if ( 'current' === $query_source && ! empty( $settings['current_query_source'] ) ) {
+		// Query modes resolved later. They are not registered post types.
+		if ( in_array( $query_source, [ 'related', 'featured', 'sale' ], true ) || '' === $query_source ) {
+			return true;
+		}
+
+		if ( 'current' === $query_source ) {
+			if ( empty( $settings['current_query_source'] ) ) {
+				return true;
+			}
+
 			$post_types = (array) $settings['current_query_source'];
-		} elseif ( 'related' !== $query_source && '' !== $query_source ) {
-			$post_types = (array) $query_source;
 		} else {
-			// 'related' uses get_post_type(get_the_ID()) in get_main_query_args; no user-controlled type
-			return true;
+			$post_types = (array) $query_source;
 		}
 
-		$is_logged_in = is_user_logged_in();
-
-		// For unauthenticated requests, only allow post types that are publicly queryable
-		if ( ! $is_logged_in ) {
-			$allowed_types = get_post_types( array( 'publicly_queryable' => true ), 'names' );
-			foreach ( $post_types as $post_type ) {
-				$post_type = sanitize_key( $post_type );
-				if ( '' === $post_type ) {
-					continue;
-				}
-				if ( ! in_array( $post_type, $allowed_types, true ) ) {
-					return false;
-				}
-			}
-			return true;
-		}
-
-		// Logged-in: allow if publicly_queryable OR user has capability to read that post type
 		foreach ( $post_types as $post_type ) {
-			$post_type = sanitize_key( $post_type );
-			if ( '' === $post_type ) {
-				continue;
-			}
-			$obj = get_post_type_object( $post_type );
-			if ( ! $obj ) {
-				return false;
-			}
-			if ( $obj->publicly_queryable ) {
-				continue;
-			}
-			$cap = isset( $obj->cap->read_private_posts ) ? $obj->cap->read_private_posts : 'read';
-			if ( ! current_user_can( $cap ) ) {
+			if ( ! self::is_allowed_query_post_type( $post_type ) ) {
 				return false;
 			}
 		}
+
 		return true;
+	}
+
+	/**
+	 * Whether the current user may query a single post type.
+	 *
+	 * Viewable types (publicly_queryable, or builtin public types such as page) are
+	 * allowed for everyone. Any other registered type requires its read_private_posts
+	 * capability. Missing or unknown types are rejected. The capability fallback is
+	 * never the generic "read" cap, which every logged-in user has.
+	 *
+	 * @param mixed $post_type Post type slug.
+	 * @return bool
+	 */
+	public static function is_allowed_query_post_type( $post_type ) {
+		$post_type = sanitize_key( is_scalar( $post_type ) ? (string) $post_type : '' );
+
+		if ( '' === $post_type ) {
+			return false;
+		}
+
+		$obj = get_post_type_object( $post_type );
+
+		if ( ! $obj ) {
+			return false;
+		}
+
+		// is_post_type_viewable() is publicly_queryable, plus builtin public types (page).
+		if ( is_post_type_viewable( $obj ) ) {
+			return true;
+		}
+
+		if ( ! is_user_logged_in() ) {
+			return false;
+		}
+
+		$cap = isset( $obj->cap->read_private_posts ) ? $obj->cap->read_private_posts : '';
+
+		return '' !== $cap && current_user_can( $cap );
+	}
+
+	/**
+	 * Whether the saved query_source of a widget may be rendered for the current user.
+	 *
+	 * @param array $settings Widget settings.
+	 * @return bool
+	 */
+	public static function is_viewable_query_source( $settings ) {
+		return self::is_allowed_grid_query_post_type( $settings );
 	}
 
 	/**
@@ -305,6 +334,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	// Main Query Args
 	public static function get_main_query_args($settings, $params) {
 		$author = ! empty( $settings[ 'query_author' ] ) ? implode( ',', $settings[ 'query_author' ] ) : '';
+
+		// Dynamic and manual branches below both read query_source. Reject non-public
+		// types (shop_coupon and similar) before either WP_Query is built.
+		if ( is_array( $settings ) && ! self::is_allowed_grid_query_post_type( $settings ) ) {
+			$settings['query_source'] = 'post';
+		}
 
 		// if ( is_user_logged_in() ){
 		// 	$logged_in_user = wp_get_current_user();
@@ -376,6 +411,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 		} else {
 			$args['post_status'] = 'publish';
 		}
+
+		// The manual, current and related branches below rebuild $args. Keep the status so
+		// draft, pending and private posts are never listed (admin-ajax runs with is_admin() true).
+		$wpr_post_status = $args['post_status'];
 
 		// Exclude Items without F/Image
 		if ( 'yes' === $settings['query_exclude_no_images'] ) {
@@ -481,6 +520,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 				'offset' => $offset,
 			];
 		}
+
+		$args['post_status'] = $wpr_post_status;
 
 		if ( 'rand' !== $query_order_by ) {
 			$args['order'] = $settings['order_direction'];

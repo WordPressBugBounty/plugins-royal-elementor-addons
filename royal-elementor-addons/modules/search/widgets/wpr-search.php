@@ -2118,7 +2118,6 @@ class Wpr_Search extends Widget_Base {
 				'type' => 'search',
 				'name' => 's',
 				'title' => esc_html__( 'Search', 'wpr-addons' ),
-				'value' => get_search_query(),
 				'wpr-query-type' => $settings['search_query'],
 				'wpr-taxonomy-type' => isset($settings['query_taxonomy_'. $settings['search_query']]) ? $settings['query_taxonomy_'. $settings['search_query']] : '',
 				'number-of-results' => isset($settings['number_of_results']) && (defined('WPR_ADDONS_PRO_VERSION') && wpr_fs()->can_use_premium_code()) ? $settings['number_of_results'] : 2,
@@ -2147,7 +2146,7 @@ class Wpr_Search extends Widget_Base {
 		<form role="search" method="get" class="wpr-search-form" action="<?php echo esc_url(home_url()); ?>">
 
 			<div class="wpr-search-form-input-wrap elementor-clearfix">
-				<input <?php echo $this->get_render_attribute_string( 'input' ); ?>>
+				<input <?php echo $this->get_render_attribute_string( 'input' ); ?> value="<?php echo Utilities::encode_shortcode_brackets( esc_attr( get_search_query( false ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- esc_attr() runs first; bracket entities must not be escaped again. ?>">
 				<?php
 				if ( $settings['search_btn_style'] === 'inner' ) {
 					$this->render_search_submit_btn();

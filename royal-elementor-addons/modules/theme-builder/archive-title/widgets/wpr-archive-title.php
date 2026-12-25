@@ -430,7 +430,7 @@ class Wpr_Archive_Title extends Widget_Base {
 
 	if ( is_search() ) {
 		echo '<'. esc_attr($post_title_tag) .' class="wpr-archive-title">';
-			echo '<span>'. esc_html($settings['post_title_before_text']) .'</span>'. esc_html(get_search_query());
+			echo '<span>'. esc_html($settings['post_title_before_text']) .'</span>'. Utilities::encode_shortcode_brackets( esc_html( get_search_query( false ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- esc_html() runs first; bracket entities must not be escaped again.
 		echo '</'. esc_attr($post_title_tag) .'>';	
 	} elseif ( !is_null($tax) ) {
 		$title = isset($tax->post_title) ? $tax->post_title : $tax->name;

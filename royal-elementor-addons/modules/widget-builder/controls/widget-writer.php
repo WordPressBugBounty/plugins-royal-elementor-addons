@@ -316,10 +316,23 @@ class WidgetWriter {
 		$markup = $this->replace_conditionals( $markup );
 
 		// Step 2: Process value tags {{key}}, {{key.subkey}}, {{icon(key)}}
+		// Record, in match order, which tags sit inside an HTML tag (attribute context),
+		// so their output can be escaped for that context.
+		$in_attribute = [];
+		if ( preg_match_all( '/\{\{([^{}]+)\}\}/', $markup, $all_tags, PREG_OFFSET_CAPTURE ) ) {
+			foreach ( $all_tags[0] as $found ) {
+				$before = preg_replace( '/<\?php.*?\?>/s', '', substr( $markup, 0, $found[1] ) );
+				$lt = strrpos( $before, '<' );
+				$gt = strrpos( $before, '>' );
+				$in_attribute[] = false !== $lt && ( false === $gt || $lt > $gt );
+			}
+		}
+
 		return preg_replace_callback(
 			'/\{\{([^{}]+)\}\}/',
-			function( $matches ) use ( $code_keys ) {
+			function( $matches ) use ( $code_keys, &$in_attribute ) {
 				$tag = trim( $matches[1] );
+				$is_attribute = (bool) array_shift( $in_attribute );
 
 				// Check for function call: icon(key)
 				$fn_parts = explode( '(', $tag );
@@ -343,6 +356,16 @@ class WidgetWriter {
 				$root_key = ControlFactory::escape_string( trim( $parts[0] ) );
 				if ( in_array( $root_key, $code_keys, true ) ) {
 					return '<?php echo \'<pre><code>\' . esc_html( isset($settings' . $access . ') ? $settings' . $access . ' : \'\' ) . \'</code></pre>\'; ?>';
+				}
+
+				// .url sub-keys are URLs wherever they are printed.
+				if ( 'url' === strtolower( trim( end( $parts ) ) ) && count( $parts ) > 1 ) {
+					return '<?php $__v = isset($settings' . $access . ') ? $settings' . $access . ' : \'\'; echo is_string($__v) ? esc_url($__v) : \'\'; ?>';
+				}
+
+				// Inside an HTML tag a value must not be able to close the attribute.
+				if ( $is_attribute ) {
+					return '<?php $__v = isset($settings' . $access . ') ? $settings' . $access . ' : \'\'; if (is_array($__v)) { echo isset($__v[\'url\']) && is_string($__v[\'url\']) ? esc_url($__v[\'url\']) : \'\'; } else { echo esc_attr( (string) $__v ); } ?>';
 				}
 
 				return '<?php $__v = isset($settings' . $access . ') ? $settings' . $access . ' : \'\'; if (is_array($__v)) { if (isset($__v[\'url\'])) { echo esc_url($__v[\'url\']); } elseif (isset($__v[0])) { foreach ($__v as $__item) { $__url = esc_url($__item[\'url\']); $__ext = strtolower(pathinfo($__url, PATHINFO_EXTENSION)); if (in_array($__ext, [\'mp4\',\'webm\',\'ogg\',\'mov\'])) { echo \'<video src="\' . $__url . \'" controls></video>\'; } elseif (in_array($__ext, [\'mp3\',\'wav\',\'ogg\',\'flac\'])) { echo \'<audio src="\' . $__url . \'" controls></audio>\'; } else { echo \'<img src="\' . $__url . \'">\'; } } } } else { echo wp_kses_post($__v); } ?>';

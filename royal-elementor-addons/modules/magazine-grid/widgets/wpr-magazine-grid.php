@@ -4991,6 +4991,13 @@ class Wpr_Magazine_Grid extends Widget_Base {
 		$settings = $this->get_settings();
 		$author = ! empty( $settings[ 'query_author' ] ) ? implode( ',', $settings[ 'query_author' ] ) : '';
 
+		// The saved query_source is not validated by Elementor. Dynamic and manual
+		// branches both use it as post_type, so reject it once before either query
+		// is built. Non-public types (e.g. shop_coupon) fall back to post.
+		if ( class_exists( 'WprAddons\\Classes\\Modules\\WPR_Grid_Helpers' ) && ! \WprAddons\Classes\Modules\WPR_Grid_Helpers::is_allowed_grid_query_post_type( $settings ) ) {
+			$settings['query_source'] = 'post';
+		}
+
 		// Get Paged
 		if ( get_query_var( 'paged' ) ) {
 			$paged = get_query_var( 'paged' );

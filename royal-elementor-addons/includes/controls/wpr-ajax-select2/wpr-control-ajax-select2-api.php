@@ -15,14 +15,62 @@ class Wpr_Control_Ajax_Select2_Api {
 				[
 					'methods' => 'GET',
 					'callback' =>  [$this, 'callback'],
-					'permission_callback' => '__return_true'
+					'permission_callback' => function() {
+						// Only editor users use these Elementor controls.
+						return current_user_can( 'edit_posts' );
+					}
 				]
 			);
 		} );
 	}
 
 	public function callback( $request ) {
-		return $this->{$request['action']}( $request );
+		$allowed_actions = [
+			'get_elementor_templates',
+			'get_posts_by_post_type',
+			'get_taxonomies',
+			'get_users',
+			'get_post_type_taxonomies',
+			'get_custom_meta_keys',
+			'get_custom_meta_keys_product',
+		];
+
+		$action = sanitize_key( $request['action'] );
+
+		if ( ! in_array( $action, $allowed_actions, true ) || ! method_exists( $this, $action ) ) {
+			return new \WP_Error( 'rest_forbidden', esc_html__( 'Invalid action.', 'wpr-addons' ), [ 'status' => 403 ] );
+		}
+
+		return $this->{$action}( $request );
+	}
+
+	/**
+	 * Post types the current user may list. Same rule as grid queries:
+	 * viewable types, or the type's read_private_posts capability.
+	 */
+	private function can_query_post_type( $post_type ) {
+		if ( ! class_exists( '\WprAddons\Classes\Modules\WPR_Grid_Helpers' ) ) {
+			return false;
+		}
+
+		return \WprAddons\Classes\Modules\WPR_Grid_Helpers::is_allowed_query_post_type( $post_type );
+	}
+
+	/**
+	 * Taxonomies the current user may list: public ones, or ones they can assign terms of.
+	 */
+	private function can_query_taxonomy( $taxonomy ) {
+		$obj = is_string( $taxonomy ) && '' !== $taxonomy ? get_taxonomy( $taxonomy ) : null;
+
+		if ( ! $obj ) {
+			return false;
+		}
+
+		if ( $obj->public ) {
+			return true;
+		}
+
+		return isset( $obj->cap->assign_terms ) && current_user_can( $obj->cap->assign_terms );
 	}
 
 	public function get_elementor_templates( $request ) {
@@ -70,7 +118,11 @@ class Wpr_Control_Ajax_Select2_Api {
 			return;   
 		}
 		
-		$post_type = isset($request['query_slug']) ? $request['query_slug'] : '';
+		$post_type = isset($request['query_slug']) ? sanitize_key( $request['query_slug'] ) : '';
+
+		if ( ! $this->can_query_post_type( $post_type ) ) {
+			return [ 'results' => [] ];
+		}
 
 		$args = [
 			'post_type' => $post_type,
@@ -88,7 +140,12 @@ class Wpr_Control_Ajax_Select2_Api {
 		}
 
 		if ( 'attachment' === $post_type ) {
-			$args['post_status'] = 'any';
+			// Media is stored with the inherit status. Other users' uploads only for editors.
+			$args['post_status'] = 'inherit';
+
+			if ( ! current_user_can( 'edit_others_posts' ) ) {
+				$args['author'] = get_current_user_id();
+			}
 		}
 
 		$options = [];
@@ -121,7 +178,11 @@ class Wpr_Control_Ajax_Select2_Api {
 			'number' => 10,
 		];
 		
-		$tax = isset($request['query_slug']) ? $request['query_slug'] : '';
+		$tax = isset($request['query_slug']) ? sanitize_key( $request['query_slug'] ) : '';
+
+		if ( ! $this->can_query_taxonomy( $tax ) ) {
+			return [ 'results' => [] ];
+		}
 
 		if ( isset( $request['ids'] ) ) {
 			$request['ids'] = ('' !== $request['ids']) ? $request['ids'] : '99999999'; // Query Hack
@@ -191,7 +252,11 @@ class Wpr_Control_Ajax_Select2_Api {
 			return;   
 		}
 
-		$post_type = isset($request['query_slug']) ? $request['query_slug'] : '';
+		$post_type = isset($request['query_slug']) ? sanitize_key( $request['query_slug'] ) : '';
+
+		if ( ! $this->can_query_post_type( $post_type ) ) {
+			return [ 'results' => [] ];
+		}
 
 		$args = [
 			'orderby' => 'name', 
@@ -215,6 +280,10 @@ class Wpr_Control_Ajax_Select2_Api {
 
 		if ( ! empty($taxonomies) ) {
 			foreach ( $taxonomies as $taxonomy ) {
+				if ( ! $this->can_query_taxonomy( $taxonomy->name ) ) {
+					continue;
+				}
+
 				$options[] = [
 					'id'   => $taxonomy->name,
 					'text' => $taxonomy->label,
@@ -241,6 +310,10 @@ class Wpr_Control_Ajax_Select2_Api {
 		$post_types = Utilities::get_custom_types_of( 'post', false );
 	
 		foreach ( $post_types as $post_type_slug => $post_type_name ) {
+			if ( ! $this->can_query_post_type( $post_type_slug ) ) {
+				continue;
+			}
+
 			$data[ $post_type_slug ] = [];
 			$posts = get_posts( [ 'post_type' => $post_type_slug, 'posts_per_page' => -1 ] );
 	
@@ -315,6 +388,10 @@ class Wpr_Control_Ajax_Select2_Api {
 		$post_types = Utilities::get_custom_types_of( 'post', false );
 	
 		foreach ( $post_types as $post_type_slug => $post_type_name ) {
+			if ( ! $this->can_query_post_type( $post_type_slug ) ) {
+				continue;
+			}
+
 			$data[ $post_type_slug ] = [];
 			$posts = get_posts( [ 'post_type' => $post_type_slug, 'posts_per_page' => -1 ] );
 	
@@ -415,6 +492,10 @@ class Wpr_Control_Ajax_Select2_Api {
 		$post_types = Utilities::get_custom_types_of( 'post', false );
 
 		foreach ( $post_types as $post_type_slug => $post_type_name ) {
+			if ( ! $this->can_query_post_type( $post_type_slug ) ) {
+				continue;
+			}
+
 			$data[ $post_type_slug ] = [];
 			$posts = get_posts( [ 'post_type' => $post_type_slug, 'posts_per_page' => -1 ] );
 

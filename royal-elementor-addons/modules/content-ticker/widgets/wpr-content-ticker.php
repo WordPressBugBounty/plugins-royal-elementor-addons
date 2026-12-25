@@ -1860,6 +1860,13 @@ class Wpr_Content_Ticker extends Widget_Base {
 
 		in_array( $settings[ 'query_source' ], ['pro-pd', 'pro-ft', 'pro-sl'] ) ? $settings[ 'query_source' ] = 'post' : '';
 
+		// The saved query_source is not validated by Elementor. Dynamic and manual
+		// branches both use it as post_type, so reject it once before either query
+		// is built. Non-public types (e.g. shop_coupon) fall back to post.
+		if ( class_exists( 'WprAddons\\Classes\\Modules\\WPR_Grid_Helpers' ) && ! \WprAddons\Classes\Modules\WPR_Grid_Helpers::is_allowed_grid_query_post_type( $settings ) ) {
+			$settings['query_source'] = 'post';
+		}
+
 		// Dynamic
 		$args = [
 			'post_type' => $settings[ 'query_source' ],

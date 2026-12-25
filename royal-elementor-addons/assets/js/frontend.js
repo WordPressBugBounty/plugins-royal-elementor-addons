@@ -2048,16 +2048,13 @@
 			// Settings
 			var settings = iGrid.attr( 'data-settings' );
 
-			// Media Grid: per-widget nonce + document/widget ids (shared WprConfig.nonce is not authorization).
+			// Document and widget ids let grid AJAX read meta keys from the saved widget.
+			// Media Grid also uses a per-widget nonce (shared WprConfig.nonce is not authorization).
 			function wprGridAjaxAuth() {
-				if ( ! isMediaGridWidget ) {
-					return { nonce: WprConfig.nonce };
-				}
-
 				var parsed = ( typeof settings === 'object' && settings ) ? settings : {};
 
 				return {
-					nonce: parsed.wpr_media_nonce || '',
+					nonce: isMediaGridWidget ? ( parsed.wpr_media_nonce || '' ) : WprConfig.nonce,
 					wpr_widget_id: parsed.wpr_widget_id || $scope.attr('data-id') || '',
 					wpr_document_id: parsed.wpr_document_id || $scope.closest('[data-elementor-id]').attr('data-elementor-id') || '',
 				};
@@ -11665,6 +11662,8 @@
 										grid_settings: settings.grid_settings,
 										wpr_url_params: paramsObj,
 										orderby: orderby,
+										wpr_widget_id: widgetSelector.attr('data-id') || '',
+										wpr_document_id: widgetSelector.closest('[data-elementor-id]').attr('data-elementor-id') || '',
 									},
 									success: function( response ) {
 										var rawItems = response.data && response.data.output ? $( response.data.output ) : $();
@@ -13421,6 +13420,8 @@
 								grid_settings: settings.grid_settings,
 								wpr_url_params: paramsObj,
 								orderby: orderby,
+								wpr_widget_id: widgetSelector.attr('data-id') || '',
+								wpr_document_id: widgetSelector.closest('[data-elementor-id]').attr('data-elementor-id') || '',
 							},
 							success: function(response) {
 								pagesLoadedExperiment++;
@@ -13529,6 +13530,8 @@
 								grid_settings: settings.grid_settings,
 								wpr_url_params: paramsObj,
 								orderby: orderby,
+								wpr_widget_id: widgetSelector.attr('data-id') || '',
+								wpr_document_id: widgetSelector.closest('[data-elementor-id]').attr('data-elementor-id') || '',
 							},
 							success: function(response) { // GOGA: extend from filtersExperiment if/when needed
 								// Set item with expiration
